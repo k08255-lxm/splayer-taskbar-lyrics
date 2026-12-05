@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>SPlayerNext 任务栏歌词 · 市场封面</title>
+<style>
+  * { box-sizing: border-box }
+  body {
+    margin: 0;
+    display: grid;
+    place-items: center;
+    width: 1280px;
+    height: 720px;
+    overflow: hidden;
+    background: radial-gradient(ellipse at 48% 28%, #234f4c 0%, #123936 43%, #092725 82%);
+  }
+  .grooves {
+    position: absolute;
+    inset: 0;
+    background: repeating-radial-gradient(circle at 50% 50%, transparent 0 33px, #b0edcf0d 34px 35px, transparent 36px 43px);
+    mask-image: radial-gradient(ellipse, transparent 27%, black 90%);
+  }
+  /* The full-width cover and the 1:1 list icon share the same central mark. */
+  .panel {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 37px;
+    width: 428px;
+    height: 226px;
+    padding: 0 38px 28px;
+    border-radius: 48px;
+    background: linear-gradient(145deg, #e8ffe3, #ace6bc 94%);
+    box-shadow: inset 0 3px 1px #fff9, 0 12px 0 #438578, 0 25px 45px #021c1a80;
+  }
+  .panel::after {
+    content: "";
+    position: absolute;
+    right: 38px;
+    bottom: 35px;
+    left: 38px;
+    height: 13px;
+    border-radius: 10px;
+    background: linear-gradient(90deg, #28726b 54%, #89bd9e 54%);
+  }
+  .disc {
+    display: grid;
+    place-items: center;
+    width: 110px;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: conic-gradient(from 22deg, #15554d, #2c7667, #12483f, #367e6c, #15554d);
+  }
+  .disc::after { content: ""; width: 31px; height: 31px; border-radius: 50%; background: #d7f6d4 }
+  .lyrics { display: grid; gap: 21px; flex: 1 }
+  .lyrics i { display: block; height: 18px; border-radius: 15px; background: #14554f }
+  .lyrics i + i { width: 72%; background: #5b9a85 }
+</style>
+<div class="grooves"></div>
+<div role="img" aria-label="唱片、双行歌词与任务栏" class="panel"><span class="disc"></span><span class="lyrics"><i></i><i></i></span></div>
+</html>
