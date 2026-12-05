@@ -2,6 +2,7 @@
 
 // Port of SPlayer-Next v1.2.1 electron/main/window/taskbarLyric.ts (AGPL-3.0).
 const { screen } = require('electron');
+const taskbarExposed = require('./taskbar-visibility.cjs');
 const MIN_WIDTH = 120;
 
 function pickSpace({ space: { left, right }, extra: { isCentered } }, position) {
@@ -18,7 +19,16 @@ module.exports = function attachTaskbar(win, native, getConfig, log) {
   let contentWidth = null;
   let stopped = false;
   let shellWatcher = null;
+  let visibilityTimer = null;
+  let exposed = false;
   const watchers = [];
+  const hwnd = win.getNativeWindowHandle().readBigUInt64LE();
+  if (hwnd > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error('无效的任务栏窗口句柄');
+
+  function hide() {
+    region = null;
+    if (win.isVisible()) win.hide();
+  }
 
   function shape() {
     if (!region || win.isDestroyed()) return;
@@ -31,14 +41,18 @@ module.exports = function attachTaskbar(win, native, getConfig, log) {
 
   function layout(result) {
     if (stopped || win.isDestroyed()) return;
+    exposed = taskbarExposed(hwnd);
+    if (!exposed) {
+      hide();
+      return;
+    }
     const config = getConfig();
     const [rect, anchor] = pickSpace(result, config.position);
     const dpi = screen.getPrimaryDisplay().scaleFactor;
     const available = Math.round(rect.width / dpi) - config.leftMargin - config.rightMargin;
     const height = Math.round(rect.height / dpi);
     if (height <= 0 || available < MIN_WIDTH) {
-      region = null;
-      if (win.isVisible()) win.hide();
+      hide();
       return;
     }
     const width = config.autoMaxWidth ? available : Math.min(config.maxWidth, available);
@@ -52,6 +66,14 @@ module.exports = function attachTaskbar(win, native, getConfig, log) {
 
   const service = new native.TaskbarService(layout);
   const update = () => { if (!stopped) service.update(getConfig().maxWidth); };
+  function syncVisibility() {
+    if (stopped || win.isDestroyed()) return;
+    const next = taskbarExposed(hwnd);
+    if (next === exposed) return;
+    exposed = next;
+    if (exposed) update();
+    else hide();
+  }
   const watch = (type, ...args) => {
     try {
       return new native[type](...args);
@@ -72,8 +94,6 @@ module.exports = function attachTaskbar(win, native, getConfig, log) {
   }
 
   try {
-    const hwnd = win.getNativeWindowHandle().readBigUInt64LE();
-    if (hwnd > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error('无效的任务栏窗口句柄');
     service.embedWindowByPtr(Number(hwnd));
     update();
     startWatchers();
@@ -83,6 +103,8 @@ module.exports = function attachTaskbar(win, native, getConfig, log) {
       service.reinit();
       startWatchers();
     });
+    // A fullscreen transition need not produce a taskbar layout notification.
+    visibilityTimer = setInterval(syncVisibility, 100);
   } catch (error) {
     stopped = true;
     stopWatchers();
@@ -97,6 +119,7 @@ module.exports = function attachTaskbar(win, native, getConfig, log) {
     },
     stop() {
       stopped = true;
+      clearInterval(visibilityTimer);
       stopWatchers();
       shellWatcher?.stop();
       service.stop();
