@@ -1,0 +1,46 @@
+name: Build and verify Windows mod
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Fetch pinned Windows SDK and CRT
+        shell: pwsh
+        run: |
+          $archive = "$env:RUNNER_TEMP/xwin.tar.gz"
+          $tool = 'xwin-0.10.0-x86_64-pc-windows-msvc'
+          Invoke-WebRequest "https://github.com/Jake-Shadle/xwin/releases/download/0.10.0/$tool.tar.gz" -OutFile $archive
+          if ((Get-FileHash $archive).Hash -ne '96e83665ef5c1406aabd0be603a8d08e67e604f36fda630b6807ee948a614e26') { throw 'xwin checksum mismatch' }
+          tar -xf $archive -C $env:RUNNER_TEMP
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & "$env:RUNNER_TEMP/$tool/xwin.exe" --accept-license --arch x86_64 --manifest .github/scripts/vs-channel.json --cache-dir "$env:RUNNER_TEMP/xwin-cache" splat --use-winsysroot-style --preserve-ms-arch-notation --disable-symlinks --output "$env:RUNNER_TEMP/ms-sdk"
+      - name: Rebuild and verify submitted module
+        shell: pwsh
+        run: ./.github/scripts/build-native.ps1 -SdkRoot "$env:RUNNER_TEMP/ms-sdk"
+      - name: Package and record checksums
+        shell: pwsh
+        run: |
+          python .github/scripts/package.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $zip = Get-Item .build/dist/*.zip
+          $record = [ordered]@{
+            commit = $env:GITHUB_SHA
+            run = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID"
+            native_sha256 = (Get-FileHash native/taskbar-lyric.node).Hash.ToLowerInvariant()
+            package = $zip.Name
+            package_sha256 = (Get-FileHash $zip).Hash.ToLowerInvariant()
+          } | ConvertTo-Json
+          $record | Set-Content .build/dist/build-record.json -Encoding utf8
+          $record | Out-File $env:GITHUB_STEP_SUMMARY -Append
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: windows-x64-mod
+          path: .build/dist/
+          include-hidden-files: true
+          if-no-files-found: error

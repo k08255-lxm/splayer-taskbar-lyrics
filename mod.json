@@ -2,7 +2,7 @@
   "folium": 2,
   "id": "splayer-taskbar-lyrics",
   "name": "SPlayerNext 任务栏歌词",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "author": "k08255-lxm",
   "description": "在 Windows 任务栏看逐字歌词，悬停即可切歌。",
   "repository": "https://github.com/k08255-lxm/splayer-taskbar-lyrics",

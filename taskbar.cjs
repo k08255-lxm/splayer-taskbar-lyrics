@@ -2,7 +2,6 @@
 
 // Port of SPlayer-Next v1.2.1 electron/main/window/taskbarLyric.ts (AGPL-3.0).
 const { screen } = require('electron');
-const taskbarExposed = require('./taskbar-visibility.cjs');
 const MIN_WIDTH = 120;
 
 function pickSpace({ space: { left, right }, extra: { isCentered } }, position) {
@@ -22,8 +21,8 @@ module.exports = function attachTaskbar(win, native, getConfig, log) {
   let visibilityTimer = null;
   let exposed = false;
   const watchers = [];
-  const hwnd = win.getNativeWindowHandle().readBigUInt64LE();
-  if (hwnd > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error('无效的任务栏窗口句柄');
+  const hwnd = Number(win.getNativeWindowHandle().readBigUInt64LE());
+  if (!Number.isSafeInteger(hwnd)) throw new Error('无效的任务栏窗口句柄');
 
   function hide() {
     region = null;
@@ -41,7 +40,7 @@ module.exports = function attachTaskbar(win, native, getConfig, log) {
 
   function layout(result) {
     if (stopped || win.isDestroyed()) return;
-    exposed = taskbarExposed(hwnd);
+    exposed = native.taskbarExposed(hwnd);
     if (!exposed) {
       hide();
       return;
@@ -68,7 +67,7 @@ module.exports = function attachTaskbar(win, native, getConfig, log) {
   const update = () => { if (!stopped) service.update(getConfig().maxWidth); };
   function syncVisibility() {
     if (stopped || win.isDestroyed()) return;
-    const next = taskbarExposed(hwnd);
+    const next = native.taskbarExposed(hwnd);
     if (next === exposed) return;
     exposed = next;
     if (exposed) update();
@@ -94,7 +93,7 @@ module.exports = function attachTaskbar(win, native, getConfig, log) {
   }
 
   try {
-    service.embedWindowByPtr(Number(hwnd));
+    service.embedWindowByPtr(hwnd);
     update();
     startWatchers();
     shellWatcher = watch('TaskbarCreatedWatcher', () => {
