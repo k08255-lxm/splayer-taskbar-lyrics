@@ -8,6 +8,10 @@ $sdk = (Resolve-Path $SdkRoot).Path
 Push-Location "$native/source"
 try {
     $target = 'x86_64-pc-windows-msvc'
+    $compiler = rustc -vV
+    if ($LASTEXITCODE -or $compiler -notcontains "host: $target") {
+        throw "Build with the Rust $target host toolchain"
+    }
     $sysroot = rustc --print sysroot
     if ($LASTEXITCODE) { throw 'Rust toolchain unavailable' }
     $env:PATH = "$sysroot\lib\rustlib\$target\bin;$env:PATH"
