@@ -1,10 +1,13 @@
 use windows::Win32::{
-    Foundation::HWND,
+    Foundation::{HWND, RECT},
+    Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromWindow},
     UI::WindowsAndMessaging::{
-        GW_HWNDPREV, GWL_EXSTYLE, GWL_STYLE, GWLP_HWNDPARENT, GetWindow, GetWindowLongPtrW,
-        HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowLongPtrW, SetWindowPos,
-        WINDOW_EX_STYLE, WINDOW_STYLE, WS_CAPTION, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-        WS_EX_TOPMOST, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_SYSMENU, WS_THICKFRAME,
+        GW_HWNDPREV, GWL_EXSTYLE, GWL_STYLE, GWLP_HWNDPARENT, GetClassNameW, GetForegroundWindow,
+        GetWindow, GetWindowLongPtrW, GetWindowRect, HWND_TOPMOST, IsIconic, IsWindowVisible,
+        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSENDCHANGING, SWP_NOSIZE,
+        SetWindowLongPtrW, SetWindowPos, WINDOW_EX_STYLE,
+        WINDOW_STYLE, WS_CAPTION, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+        WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_SYSMENU, WS_THICKFRAME,
     },
 };
 
@@ -45,19 +48,75 @@ pub(super) fn embed_child_window(child_wnd: HWND, parent_wnd: HWND) -> bool {
     true
 }
 
-/// 让歌词窗口跟随任务栏的置顶状态
+/// 判断任务栏是否被真正的全屏应用遮挡。
+///
+/// 正常情况下任务栏带有 `WS_EX_TOPMOST`，直接返回 false；
+/// 若任务栏失去 `WS_EX_TOPMOST`（除全屏应用外，Win10 下手动最小化所有窗口后焦点落到
+/// 桌面或置顶小窗时也可能出现），进一步检查前台窗口：只有可见、非最小化、非桌面/任务栏类，
+/// 且完全覆盖任务栏所在显示器的窗口才视为全屏遮挡。
+pub(crate) fn is_taskbar_covered_by_fullscreen(taskbar: HWND) -> bool {
+    // SAFETY: 所有 Win32 查询对无效句柄均安全失败，输出缓冲区均为栈上定长结构体/数组
+    unsafe {
+        if GetWindowLongPtrW(taskbar, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0 {
+            return false;
+        }
+
+        let fg = GetForegroundWindow();
+        if fg.0.is_null()
+            || fg == taskbar
+            || !IsWindowVisible(fg).as_bool()
+            || IsIconic(fg).as_bool()
+        {
+            return false;
+        }
+
+        let mut class_buf = [0u16; 64];
+        let len = GetClassNameW(fg, &mut class_buf) as usize;
+        if len > 0 {
+            let class_name = String::from_utf16_lossy(&class_buf[..len]);
+            if matches!(
+                class_name.as_str(),
+                "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
+            ) {
+                return false;
+            }
+        }
+
+        let monitor = MonitorFromWindow(taskbar, MONITOR_DEFAULTTOPRIMARY);
+        let mut mi = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        if !GetMonitorInfoW(monitor, &raw mut mi).as_bool() {
+            return false;
+        }
+
+        let mut fg_rect = RECT::default();
+        if GetWindowRect(fg, &raw mut fg_rect).is_err() {
+            return false;
+        }
+
+        let mon = mi.rcMonitor;
+        fg_rect.left <= mon.left
+            && fg_rect.top <= mon.top
+            && fg_rect.right >= mon.right
+            && fg_rect.bottom >= mon.bottom
+    }
+}
+
+/// 让歌词窗口跟随任务栏的显隐与置顶状态
 ///
 /// explorer 在全屏应用前台时会撤掉任务栏的 TOPMOST 并压到底层，但不会连带降级 owned 窗口，
 /// 且此过程不发任何可监听的 WinEvent，只能由调用方定时比对。
-/// 任务栏置顶时歌词窗口须在其之上（explorer 重启后新任务栏会盖过已置顶的歌词窗口）；
+/// 任务栏未被全屏遮挡时，歌词窗口须保持在其之上；
 /// 否则放到任务栏正下方，随任务栏一起被全屏应用盖住
 pub fn sync_z_order(child_wnd: HWND, taskbar: HWND) {
     // SAFETY: 两个句柄失效时 GetWindowLongPtrW 返回 0、SetWindowPos 直接失败，均无副作用
     unsafe {
         let is_topmost =
             |hwnd: HWND| GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0;
-        let taskbar_topmost = is_topmost(taskbar);
-        let in_place = if taskbar_topmost {
+        let should_float = !is_taskbar_covered_by_fullscreen(taskbar);
+        let in_place = if should_float {
             // 置顶层窗口很少，从任务栏往上找歌词窗口代价可忽略
             let mut above = GetWindow(taskbar, GW_HWNDPREV);
             loop {
@@ -73,7 +132,7 @@ pub fn sync_z_order(child_wnd: HWND, taskbar: HWND) {
         if in_place {
             return;
         }
-        let insert_after = if taskbar_topmost {
+        let insert_after = if should_float {
             HWND_TOPMOST
         } else {
             taskbar
@@ -85,7 +144,7 @@ pub fn sync_z_order(child_wnd: HWND, taskbar: HWND) {
             0,
             0,
             0,
-            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOSENDCHANGING,
         );
     }
 }
@@ -93,9 +152,28 @@ pub fn sync_z_order(child_wnd: HWND, taskbar: HWND) {
 pub use win10::LegacyStrategy;
 pub use win11::Win11Strategy;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LayoutPosition {
+    #[default]
+    Auto,
+    Left,
+    Right,
+}
+
+impl LayoutPosition {
+    pub fn from_str_opt(value: Option<&str>) -> Self {
+        match value {
+            Some("left") => Self::Left,
+            Some("right") => Self::Right,
+            _ => Self::Auto,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct LayoutParams {
     pub lyric_width: i32,
+    pub position: LayoutPosition,
 }
 
 #[derive(Debug, Clone, Copy, Default)]

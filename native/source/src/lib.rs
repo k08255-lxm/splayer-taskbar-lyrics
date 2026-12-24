@@ -11,8 +11,8 @@ use napi_derive::napi;
 use windows::Win32::{
     Foundation::{HWND, RECT},
     UI::WindowsAndMessaging::{
-        GW_OWNER, GWL_EXSTYLE, GetSystemMetrics, GetWindow, GetWindowLongPtrW, GetWindowRect,
-        IsWindow, IsWindowVisible, SM_CXSCREEN, SM_CYSCREEN, WS_EX_TOPMOST,
+        GW_OWNER, GetSystemMetrics, GetWindow, GetWindowRect, IsWindow, IsWindowVisible,
+        SM_CXSCREEN, SM_CYSCREEN,
     },
 };
 
@@ -120,7 +120,7 @@ pub fn taskbar_exposed(hwnd_ptr: f64) -> bool {
         };
         let mut rect = RECT::default();
         if !IsWindowVisible(bar).as_bool()
-            || GetWindowLongPtrW(bar, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 == 0
+            || strategy::is_taskbar_covered_by_fullscreen(bar)
             || GetWindowRect(bar, &mut rect).is_err()
         {
             return false;

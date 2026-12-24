@@ -62,7 +62,7 @@ module.exports = function activate(api) {
       host.focus();
     });
     wc.ipc.on(channel('action'), (_event, action) => {
-      if (['prev', 'next', 'play', 'pause'].includes(action)) api.rpc.send('action', action);
+      if (['prev', 'next', 'play', 'pause', 'like'].includes(action)) api.rpc.send('action', action);
     });
     let measuredWidth;
     wc.ipc.on(channel('width'), (_event, width) => {

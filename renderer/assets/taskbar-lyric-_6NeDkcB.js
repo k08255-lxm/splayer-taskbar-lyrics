@@ -205,6 +205,7 @@ createApp(/* @__PURE__ */ defineComponent({
 			doubleLine: true,
 			showTranslation: true,
 			showCover: true,
+			showLikeButton: true,
 			wordByWord: true,
 			fontSize: 14,
 			fontWeight: 400,
@@ -287,7 +288,7 @@ createApp(/* @__PURE__ */ defineComponent({
 				}, CONTROLS_COLLAPSE_MS);
 			}, 40);
 		};
-		const { track, lyric, wordTimed, primaryIndex, playing } = useNowPlayingSync({
+		const { track, lyric, wordTimed, primaryIndex, playing, liked, canLike } = useNowPlayingSync({
 			pickIndex: pickPrimaryIndex,
 			logTag: "taskbar-lyric"
 		});
@@ -359,6 +360,7 @@ createApp(/* @__PURE__ */ defineComponent({
 		const rootStyle = computed(() => ({
 			"--tbl-font-size": `${typography.value.fontSize}px`,
 			"--tbl-vertical-inset": `${typography.value.verticalInset}px`,
+			"--tbl-control-count": config.showLikeButton ? 4 : 3,
 			lineHeight: 1.4,
 			fontWeight: config.fontWeight,
 			fontFamily: config.fontFamily || void 0
@@ -366,6 +368,9 @@ createApp(/* @__PURE__ */ defineComponent({
 		const handlePrev = () => window.api.player.dispatch("prev");
 		const handleNext = () => window.api.player.dispatch("next");
 		const handleTogglePlay = () => window.api.player.dispatch(playing.value ? "pause" : "play");
+		const handleToggleLike = () => {
+			if (canLike.value) window.api.player.dispatch("like");
+		};
 		const handleFocusMain = () => {
 			window.api.system.focusMainWindow().catch(() => {});
 		};
@@ -393,6 +398,7 @@ createApp(/* @__PURE__ */ defineComponent({
 		watch(items, () => nextTick(scheduleContentWidthReport));
 		watch(() => [
 			config.showCover,
+			config.showLikeButton,
 			config.doubleLine,
 			config.fontSize,
 			config.fontWeight,
@@ -451,7 +457,33 @@ createApp(/* @__PURE__ */ defineComponent({
 						type: "button",
 						onClick: withModifiers(handleNext, ["stop"]),
 						onDblclick: _cache[3] || (_cache[3] = withModifiers(() => {}, ["stop"]))
-					}, [createVNode(unref(skip_forward_default), { class: "control-icon" })], 32)
+					}, [createVNode(unref(skip_forward_default), { class: "control-icon" })], 32),
+					unref(config).showLikeButton ? (openBlock(), createElementBlock("button", {
+						key: 0,
+						class: normalizeClass(["control-btn", {
+							"is-liked": unref(liked),
+							"is-disabled": !unref(canLike)
+						}]),
+						type: "button",
+						disabled: !unref(canLike),
+						title: unref(liked) ? "取消喜爱" : "喜爱",
+						"aria-label": unref(liked) ? "取消喜爱" : "喜爱",
+						"aria-pressed": unref(liked),
+						onClick: withModifiers(handleToggleLike, ["stop"]),
+						onDblclick: _cache[6] || (_cache[6] = withModifiers(() => {}, ["stop"]))
+					}, [createBaseVNode("svg", {
+						class: "control-icon",
+						viewBox: "0 0 24 24",
+						width: "1em",
+						height: "1em"
+					}, [createBaseVNode("path", {
+						fill: unref(liked) ? "currentColor" : "none",
+						stroke: "currentColor",
+						"stroke-linecap": "round",
+						"stroke-linejoin": "round",
+						"stroke-width": "2",
+						d: "M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"
+					}, null, 8, ["fill"])])], 42, ["disabled", "title", "aria-label", "aria-pressed"])) : createCommentVNode("", true)
 				])]),
 				createBaseVNode("div", _hoisted_7, [createVNode(TransitionGroup, {
 					tag: "div",

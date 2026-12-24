@@ -15,6 +15,8 @@ var useNowPlayingSync = (options) => {
 	const lyric = shallowRef([]);
 	const wordTimed = ref(false);
 	const playing = ref(false);
+	const liked = ref(false);
+	const canLike = ref(false);
 	const primaryIndex = ref(-1);
 	let anchorPos = 0;
 	let anchorPerf = 0;
@@ -59,6 +61,8 @@ var useNowPlayingSync = (options) => {
 		const mainLines = snap.lyric.filter((line) => !line.isBG);
 		lyric.value = clampLastLineEnd(mainLines, snap.track?.duration);
 		playing.value = snap.playing;
+		liked.value = !!snap.liked;
+		canLike.value = !!snap.canLike;
 		speed = snap.speed;
 		lyricOffsetMs = snap.lyricOffsetMs;
 		primaryIndex.value = -1;
@@ -90,6 +94,8 @@ var useNowPlayingSync = (options) => {
 			kickTick();
 		}), window.api.nowPlaying.onPositionSync((data) => {
 			playing.value = data.playing;
+			if (typeof data.liked === "boolean") liked.value = data.liked;
+			if (typeof data.canLike === "boolean") canLike.value = data.canLike;
 			applyAnchor(data.position, data.sendTimestamp, data.speed);
 			kickTick();
 		}), window.api.nowPlaying.onLyricOffsetChange(({ offsetMs }) => {
@@ -110,6 +116,8 @@ var useNowPlayingSync = (options) => {
 		lyric,
 		wordTimed,
 		playing,
+		liked,
+		canLike,
 		primaryIndex
 	};
 };

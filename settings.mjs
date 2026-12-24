@@ -24,6 +24,7 @@ export const settings = [
   slider('fontWeight', '字重', 400, 100, 900, 100),
   { key: 'fontFamily', label: zh('字体'), type: 'text', defaultValue: '', placeholder: '系统默认' },
   toggle('showCover', '显示封面', true),
+  toggle('showLikeButton', '悬停显示喜爱按钮', true),
   toggle('wordByWord', '逐字高亮', true),
   toggle('doubleLine', '双行显示', true),
   toggle('showTranslation', '双行时优先显示翻译', true),

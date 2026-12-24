@@ -108,7 +108,7 @@
   transition: opacity 0.25s ease;
 }
 .container.is-hovered .controls-wrapper {
-  max-width: calc(3 * (100vh - 16px) + 16px);
+  max-width: calc(var(--tbl-control-count, 3) * (100vh - var(--tbl-vertical-inset) * 2 - 8px) + (var(--tbl-control-count, 3) - 1) * 4px + 10px);
   pointer-events: auto;
 }
 .container.is-hovered .controls-inner {
@@ -137,6 +137,21 @@
 }
 .control-btn:active {
   transform: scale(0.9);
+}
+.control-btn.is-liked {
+  color: #ff4d6d;
+  border-color: color-mix(in srgb, #ff4d6d 45%, transparent);
+}
+.control-btn.is-disabled,
+.control-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.control-btn:disabled:hover {
+  background: transparent;
+}
+.control-btn:disabled:active {
+  transform: none;
 }
 .control-icon {
   width: 14px;

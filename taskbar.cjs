@@ -16,6 +16,9 @@ function pickSpace({ space: { left, right }, extra: { isCentered } }, position) 
 module.exports = function attachTaskbar(win, native, getConfig, log) {
   let region = null;
   let contentWidth = null;
+  let lastBoundsKey = '';
+  let lastShapeKey = '';
+  let lastLayoutKey = '';
   let stopped = false;
   let shellWatcher = null;
   let visibilityTimer = null;
@@ -26,6 +29,8 @@ module.exports = function attachTaskbar(win, native, getConfig, log) {
 
   function hide() {
     region = null;
+    lastBoundsKey = '';
+    lastShapeKey = '';
     if (win.isVisible()) win.hide();
   }
 
@@ -35,7 +40,11 @@ module.exports = function attachTaskbar(win, native, getConfig, log) {
     const { width, height, anchor } = region;
     const desired = autoMaxWidth && autoAdjustOccupiedSpace ? contentWidth ?? width : width;
     const clipped = Math.min(width, Math.max(MIN_WIDTH, Math.round(desired)));
-    win.setShape([{ x: anchor === 'right' ? width - clipped : 0, y: 0, width: clipped, height }]);
+    const sx = anchor === 'right' ? width - clipped : 0;
+    const shapeKey = `${sx},${clipped},${height}`;
+    if (shapeKey === lastShapeKey) return;
+    lastShapeKey = shapeKey;
+    win.setShape([{ x: sx, y: 0, width: clipped, height }]);
   }
 
   function layout(result) {
@@ -56,15 +65,30 @@ module.exports = function attachTaskbar(win, native, getConfig, log) {
     }
     const width = config.autoMaxWidth ? available : Math.min(config.maxWidth, available);
     const x = Math.round(rect.x / dpi) + config.leftMargin + (anchor === 'right' ? available - width : 0);
+    const y = Math.round(rect.y / dpi);
     region = { width, height, anchor };
-    win.setBounds({ x, y: Math.round(rect.y / dpi), width, height });
+    const boundsKey = `${x},${y},${width},${height}`;
+    if (boundsKey !== lastBoundsKey) {
+      lastBoundsKey = boundsKey;
+      win.setBounds({ x, y, width, height });
+    }
     shape();
-    win.webContents.send('splayer-taskbar:layout', { ...result.extra, anchor, maxWidth: width, height });
+    const layoutPayload = { ...result.extra, anchor, maxWidth: width, height };
+    const layoutKey = JSON.stringify(layoutPayload);
+    if (layoutKey !== lastLayoutKey) {
+      lastLayoutKey = layoutKey;
+      win.webContents.send('splayer-taskbar:layout', layoutPayload);
+    }
     if (!win.isVisible()) win.showInactive();
   }
 
   const service = new native.TaskbarService(layout);
-  const update = () => { if (!stopped) service.update(getConfig().maxWidth); };
+  const update = () => {
+    if (!stopped) {
+      const { maxWidth, position } = getConfig();
+      service.update(maxWidth, position);
+    }
+  };
   function syncVisibility() {
     if (stopped || win.isDestroyed()) return;
     const next = native.taskbarExposed(hwnd);

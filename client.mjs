@@ -72,6 +72,8 @@ export default async function activate(folium) {
   let duration;
   let lastState;
   let lastPosition;
+  let lastLiked;
+  let lastCanLike;
   let offset = 0;
   let sourceCover;
   let cover = '';
@@ -132,12 +134,16 @@ export default async function activate(folium) {
         offset = stage.lyricTime.get() - state.position;
       }
     }
-    const clock = { position: ms(position + offset), playing, state: state.state, speed: 1, sendTimestamp: Date.now() };
+    const liked = Boolean(state.liked);
+    const canLike = Boolean(state.canLike);
+    const clock = { position: ms(position + offset), playing, state: state.state, liked, canLike, speed: 1, sendTimestamp: Date.now() };
     const full = initial || switched || lyricsChanged || coverChanged || duration !== state.duration;
-    const clockChanged = lastState !== state.state || lastPosition !== clock.position;
+    const clockChanged = lastState !== state.state || lastPosition !== clock.position || lastLiked !== liked || lastCanLike !== canLike;
     duration = state.duration;
     lastState = state.state;
     lastPosition = clock.position;
+    lastLiked = liked;
+    lastCanLike = canLike;
     coverChanged = false;
     if (full) {
       const track = song && {
@@ -155,11 +161,14 @@ export default async function activate(folium) {
     if (args) folium.rpc.call(...args).catch(report);
   }
   folium.rpc.on('action', action => {
-    const method = { prev: 'previous', next: 'next', play: 'play', pause: 'pause' }[action];
-    if (method) folium.playback[method]();
+    const method = { prev: 'previous', next: 'next', play: 'play', pause: 'pause', like: 'toggleLike' }[action];
+    if (method && typeof folium.playback[method] === 'function') {
+      folium.playback[method]();
+      if (action === 'like') setTimeout(() => sync(), 80);
+    }
   });
   const initial = sample({ initial: true })?.[1] ?? {
-    track: null, ...converted, position: 0, playing: false, state: 'stopped',
+    track: null, ...converted, position: 0, playing: false, state: 'stopped', liked: false, canLike: false,
     speed: 1, lyricOffsetMs: 0, sendTimestamp: Date.now(),
   };
   const start = folium.rpc.call('start', section.settings.get(), initial, location.href);

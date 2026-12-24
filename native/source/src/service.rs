@@ -8,7 +8,9 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::Duration;
 
-use crate::strategy::{LayoutParams, LegacyStrategy, TaskbarStrategy, Win11Strategy, sync_z_order};
+use crate::strategy::{
+    LayoutParams, LayoutPosition, LegacyStrategy, TaskbarStrategy, Win11Strategy, sync_z_order,
+};
 use crate::utils::{ComApartmentGuard, get_windows_build_number};
 use crate::{JsTaskbarLayout, take_valid_hwnd};
 use napi::{
@@ -19,8 +21,8 @@ use napi::{
 use napi_derive::napi;
 use windows::Win32::Foundation::HWND;
 
-/// 置顶状态比对间隔：全屏应用切换时歌词窗口最多滞后这么久才随任务栏沉下/浮起
-const Z_ORDER_SYNC_INTERVAL: Duration = Duration::from_millis(250);
+/// 置顶状态比对间隔：窗口切换或全屏切换时快速跟随任务栏 Z 序，避免短暂被任务栏盖住导致闪烁
+const Z_ORDER_SYNC_INTERVAL: Duration = Duration::from_millis(40);
 
 type LayoutTsfn =
     ThreadsafeFunction<JsTaskbarLayout, UnknownReturnValue, JsTaskbarLayout, Status, false>;
@@ -31,8 +33,9 @@ enum TaskbarCommand {
     },
     Update {
         width: i32,
+        position: LayoutPosition,
     },
-    /// explorer 重启后重新初始化策略并用最近的 hwnd/width 恢复
+    /// explorer 重启后重新初始化策略并用最近的 hwnd/width/position 恢复
     Reinit,
     Stop,
 }
@@ -71,12 +74,13 @@ impl TaskbarService {
         });
     }
 
-    /// 更新歌词显示宽度，触发重新计算布局
+    /// 更新歌词显示宽度和位置，触发重新计算布局
     #[napi]
-    pub fn update(&self, lyric_width: i32) {
-        let _ = self
-            .sender
-            .send(TaskbarCommand::Update { width: lyric_width });
+    pub fn update(&self, lyric_width: i32, position: Option<String>) {
+        let _ = self.sender.send(TaskbarCommand::Update {
+            width: lyric_width,
+            position: LayoutPosition::from_str_opt(position.as_deref()),
+        });
     }
 
     /// 通知服务重建策略（explorer.exe 重启时由 JS 层调用）
@@ -99,9 +103,10 @@ fn worker_loop(rx: &Receiver<TaskbarCommand>, tsfn: &LayoutTsfn) {
     };
 
     let mut strategy = create_strategy();
-    // 记忆最近的 hwnd/width，explorer 重启后 Reinit 据此恢复
+    // 记忆最近的 hwnd/width/position，explorer 重启后 Reinit 据此恢复
     let mut last_hwnd: Option<usize> = None;
     let mut last_width: i32 = 0;
+    let mut last_position = LayoutPosition::Auto;
 
     loop {
         let msg = match rx.recv_timeout(Z_ORDER_SYNC_INTERVAL) {
@@ -124,14 +129,21 @@ fn worker_loop(rx: &Receiver<TaskbarCommand>, tsfn: &LayoutTsfn) {
                 }
             }
 
-            TaskbarCommand::Update { width } => {
+            TaskbarCommand::Update { width, position } => {
                 let mut final_width = width;
+                let mut final_position = position;
                 let mut stop_signal = false;
                 let mut reinit_requested = false;
 
                 while let Ok(next_msg) = rx.try_recv() {
                     match next_msg {
-                        TaskbarCommand::Update { width: w } => final_width = w,
+                        TaskbarCommand::Update {
+                            width: w,
+                            position: p,
+                        } => {
+                            final_width = w;
+                            final_position = p;
+                        }
                         TaskbarCommand::Embed { hwnd_ptr } => {
                             if let Some(hwnd) = take_valid_hwnd(hwnd_ptr) {
                                 last_hwnd = Some(hwnd_ptr);
@@ -155,19 +167,25 @@ fn worker_loop(rx: &Receiver<TaskbarCommand>, tsfn: &LayoutTsfn) {
                 }
 
                 last_width = final_width;
+                last_position = final_position;
 
                 if reinit_requested {
                     do_reinit(&mut strategy, last_hwnd);
                 }
 
-                if !run_update_with_retry(&mut strategy, final_width, tsfn, rx) {
+                if !run_update_with_retry(&mut strategy, final_width, final_position, tsfn, rx) {
                     break;
+                }
+                if let (Some(s), Some(hwnd)) = (strategy.as_ref(), last_hwnd) {
+                    sync_z_order(HWND(hwnd as *mut c_void), s.taskbar_hwnd());
                 }
             }
 
             TaskbarCommand::Reinit => {
                 do_reinit(&mut strategy, last_hwnd);
-                if last_width > 0 && !run_update_with_retry(&mut strategy, last_width, tsfn, rx) {
+                if last_width > 0
+                    && !run_update_with_retry(&mut strategy, last_width, last_position, tsfn, rx)
+                {
                     break;
                 }
             }
@@ -205,16 +223,21 @@ fn do_reinit(strategy: &mut Option<Box<dyn TaskbarStrategy>>, last_hwnd: Option<
 fn run_update_with_retry(
     strategy: &mut Option<Box<dyn TaskbarStrategy>>,
     initial_width: i32,
+    initial_position: LayoutPosition,
     tsfn: &LayoutTsfn,
     rx: &Receiver<TaskbarCommand>,
 ) -> bool {
     const DELAYS_MS: &[u64] = &[0, 50, 150, 300, 600];
     let mut current_width = initial_width;
+    let mut current_position = initial_position;
 
     for &delay_ms in DELAYS_MS {
         if delay_ms > 0 {
             match rx.recv_timeout(Duration::from_millis(delay_ms)) {
-                Ok(TaskbarCommand::Update { width }) => current_width = width,
+                Ok(TaskbarCommand::Update { width, position }) => {
+                    current_width = width;
+                    current_position = position;
+                }
                 Ok(TaskbarCommand::Embed { hwnd_ptr }) => {
                     if let Some(hwnd) = take_valid_hwnd(hwnd_ptr)
                         && let Some(s) = strategy.as_ref()
@@ -235,6 +258,7 @@ fn run_update_with_retry(
         if let Some(s) = strategy.as_mut() {
             let params = LayoutParams {
                 lyric_width: current_width,
+                position: current_position,
             };
             if let Some(layout) = s.update_layout(params) {
                 let js_layout: JsTaskbarLayout = layout.into();
